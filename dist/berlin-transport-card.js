@@ -23,6 +23,11 @@ function formatDepartureTime(departure, hass) {
   return `${part("hour")}:${part("minute")}`;
 }
 
+const warningItem = (warning) =>
+  `<div class="warning-item"><ha-icon icon="mdi:alert-circle" class="warning-icon"></ha-icon>${
+    typeof warning === "object" ? warning.summary : warning
+  }</div>`;
+
 class BerlinTransportCard extends HTMLElement {
   constructor() {
     super();
@@ -116,11 +121,7 @@ class BerlinTransportCard extends HTMLElement {
             content +=
               `<div class="warnings global-warnings">` +
               uniqueGlobalWarnings
-                .map((id) => {
-                  const w = warningObjects[id];
-                  const summary = typeof w === "object" ? w.summary : w;
-                  return `<div class="warning-item"><ha-icon icon="mdi:alert-circle" class="warning-icon"></ha-icon>${summary}</div>`;
-                })
+                .map((id) => warningItem(warningObjects[id]))
                 .join("") +
               `</div>`;
           }
@@ -162,10 +163,7 @@ class BerlinTransportCard extends HTMLElement {
             const warningsDiv =
               showWarnings && localWarnings.length > 0
                 ? `<div class="warnings">${localWarnings
-                    .map((w) => {
-                      const summary = typeof w === "object" ? w.summary : w;
-                      return `<div class="warning-item"><ha-icon icon="mdi:alert-circle" class="warning-icon"></ha-icon>${summary}</div>`;
-                    })
+                    .map(warningItem)
                     .join("")}</div>`
                 : "";
 
