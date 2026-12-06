@@ -237,7 +237,8 @@ class BerlinTransportCard extends HTMLElement {
               { className: "line-icon" },
               departure.line_name,
             );
-            lineIcon.style.cssText = `background-color: ${departure.color}`;
+            // The CSSOM setter ignores invalid values, so no CSS injection
+            lineIcon.style.backgroundColor = departure.color ?? "";
 
             return createElement(
               "div",
