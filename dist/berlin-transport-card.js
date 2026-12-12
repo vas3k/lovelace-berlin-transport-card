@@ -23,6 +23,37 @@ function formatDepartureTime(departure, hass) {
   return `${part("hour")}:${part("minute")}`;
 }
 
+const PRIME = "\u2032"; // &prime;
+const NBSP = "\u00A0"; // &nbsp;
+
+/*
+ * Create an element with the given properties and children.
+ *
+ * Children that are not nodes are inserted as text nodes by Element.append(),
+ * so values from the API are never parsed as HTML:
+ * https://developer.mozilla.org/en-US/docs/Web/API/Element/append
+ *
+ * null, undefined, false and "" children are skipped, so optional parts can
+ * be passed as `condition && child`.
+ */
+function createElement(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  Object.assign(el, props);
+  el.append(...children.filter((c) => c != null && c !== false && c !== ""));
+  return el;
+}
+
+const warningItem = (warning) =>
+  createElement(
+    "div",
+    { className: "warning-item" },
+    createElement("ha-icon", {
+      icon: "mdi:alert-circle",
+      className: "warning-icon",
+    }),
+    typeof warning === "object" ? warning.summary : warning,
+  );
+
 class BerlinTransportCard extends HTMLElement {
   constructor() {
     super();
@@ -52,19 +83,37 @@ class BerlinTransportCard extends HTMLElement {
     const showWarnings =
       config.show_warnings || config.show_warnings === undefined;
 
-    let content = "";
+    const content = [];
 
     for (const entityId of entityIds) {
       const entity = hass.states[entityId];
       if (!entity) {
-        content += `<div class="not-found">Entity ${entityId} not found.</div>`;
+        content.push(
+          createElement(
+            "div",
+            { className: "not-found" },
+            `Entity ${entityId} not found.`,
+          ),
+        );
       } else {
         if (showStopName) {
-          content += `<div class="stop">${entity.attributes.friendly_name}</div>`;
+          content.push(
+            createElement(
+              "div",
+              { className: "stop" },
+              entity.attributes.friendly_name,
+            ),
+          );
         }
 
         if (entity.state === "unavailable") {
-          content += `<div class="not-found">No results due to API error.</div>`;
+          content.push(
+            createElement(
+              "div",
+              { className: "not-found" },
+              "No results due to API error.",
+            ),
+          );
         } else {
           const departures = (entity.attributes.departures || []).slice(
             0,
@@ -113,26 +162,33 @@ class BerlinTransportCard extends HTMLElement {
           });
 
           if (showWarnings && uniqueGlobalWarnings.length > 0) {
-            content +=
-              `<div class="warnings global-warnings">` +
-              uniqueGlobalWarnings
-                .map((id) => {
-                  const w = warningObjects[id];
-                  const summary = typeof w === "object" ? w.summary : w;
-                  return `<div class="warning-item"><ha-icon icon="mdi:alert-circle" class="warning-icon"></ha-icon>${summary}</div>`;
-                })
-                .join("") +
-              `</div>`;
+            content.push(
+              createElement(
+                "div",
+                { className: "warnings global-warnings" },
+                ...uniqueGlobalWarnings.map((id) =>
+                  warningItem(warningObjects[id]),
+                ),
+              ),
+            );
           }
 
           const timetable = departures.map((departure) => {
-            if (departure.cancelled && !showCancelled) return "";
+            if (departure.cancelled && !showCancelled) return null;
 
             const delay = departure.delay === null ? `` : departure.delay / 60;
             const delayDiv =
               delay > 0
-                ? `<div class="delay delay-pos">+${delay}</div>`
-                : `<div class="delay delay-neg">${delay === 0 ? "+0" : delay}</div>`;
+                ? createElement(
+                    "div",
+                    { className: "delay delay-pos" },
+                    `+${delay}`,
+                  )
+                : createElement(
+                    "div",
+                    { className: "delay delay-neg" },
+                    delay === 0 ? "+0" : delay,
+                  );
             const currentDate = new Date().getTime();
             const timestamp = new Date(departure.timestamp).getTime();
             const walkingTime = includeWalkingTime
@@ -140,7 +196,11 @@ class BerlinTransportCard extends HTMLElement {
               : 0;
             const relativeTime =
               Math.round((timestamp - currentDate) / (1000 * 60)) - walkingTime;
-            const relativeTimeDiv = `<div class="relative-time">${relativeTime}&prime;&nbsp;</div>`;
+            const relativeTimeDiv = createElement(
+              "div",
+              { className: "relative-time" },
+              `${relativeTime}${PRIME}${NBSP}`,
+            );
 
             let warnings = departure.warnings || [];
             if (typeof warnings === "object" && !Array.isArray(warnings))
@@ -160,38 +220,62 @@ class BerlinTransportCard extends HTMLElement {
             });
 
             const warningsDiv =
-              showWarnings && localWarnings.length > 0
-                ? `<div class="warnings">${localWarnings
-                    .map((w) => {
-                      const summary = typeof w === "object" ? w.summary : w;
-                      return `<div class="warning-item"><ha-icon icon="mdi:alert-circle" class="warning-icon"></ha-icon>${summary}</div>`;
-                    })
-                    .join("")}</div>`
-                : "";
+              showWarnings &&
+              localWarnings.length > 0 &&
+              createElement(
+                "div",
+                { className: "warnings" },
+                ...localWarnings.map(warningItem),
+              );
 
             const cancelledClass = departure.cancelled
               ? "departure-cancelled"
               : "";
 
-            return `<div class="departure">
-                                <div class="line ${cancelledClass}">
-                                    <div class="line-icon" style="background-color: ${departure.color}">${departure.line_name}</div>
-                                </div>
-                                <div class="direction">
-                                    <div class="${cancelledClass}">${departure.direction}</div>
-                                    ${warningsDiv}
-                                </div>
-                                <div class="time ${cancelledClass}">${showRelativeTime ? relativeTimeDiv : ""}${showAbsoluteTime ? formatDepartureTime(departure, hass) : ""}${showDelay ? delayDiv : ""}</div>
-                            </div>`;
+            const lineIcon = createElement(
+              "div",
+              { className: "line-icon" },
+              departure.line_name,
+            );
+            // The CSSOM setter ignores invalid values, so no CSS injection
+            lineIcon.style.backgroundColor = departure.color ?? "";
+
+            return createElement(
+              "div",
+              { className: "departure" },
+              createElement(
+                "div",
+                { className: `line ${cancelledClass}` },
+                lineIcon,
+              ),
+              createElement(
+                "div",
+                { className: "direction" },
+                createElement(
+                  "div",
+                  { className: cancelledClass },
+                  departure.direction,
+                ),
+                warningsDiv,
+              ),
+              createElement(
+                "div",
+                { className: `time ${cancelledClass}` },
+                showRelativeTime && relativeTimeDiv,
+                showAbsoluteTime && formatDepartureTime(departure, hass),
+                showDelay && delayDiv,
+              ),
+            );
           });
 
-          content +=
-            `<div class="departures">` + timetable.join("\n") + `</div>`;
+          content.push(
+            createElement("div", { className: "departures" }, ...timetable),
+          );
         }
       }
     }
 
-    this.shadowRoot.getElementById("container").innerHTML = content;
+    this.shadowRoot.getElementById("container").replaceChildren(...content);
   }
 
   get hass() {
